@@ -125,7 +125,7 @@ GET /Blacklist/check?udid=xxx  # 检查单个 UDID
 ## 目录结构
 
 ```
-├── go-source/          # Go 后端源码
+├── backend/          # Go 后端源码
 │   ├── main.go
 │   ├── config/         # 配置读取
 │   ├── router/         # 路由
@@ -135,7 +135,7 @@ GET /Blacklist/check?udid=xxx  # 检查单个 UDID
 │   │   ├── middleware/ # 中间件
 │   │   └── storage/    # 云存储
 │   └── dist/           # 前端构建产物（运行时需要）
-└── 中后台/              # Vue3 前端源码
+└── frontend/              # Vue3 前端源码
     ├── src/
     └── package.json
 ```

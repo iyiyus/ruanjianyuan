@@ -30,6 +30,8 @@ func Setup() *gin.Engine {
 	r.Static("/assets", "./dist/assets")
 	r.StaticFile("/favicon.ico", "./dist/favicon.ico")
 	r.Static("/uploads", "./uploads")
+	// 越狱源（Cydia/Sileo/Zebra APT 仓库）公开目录
+	r.Static("/jb", "./uploads/jb")
 
 	// 未安装拦截（只拦截API，不拦截静态文件）
 	r.Use(middleware.RequireInstalled())
@@ -108,6 +110,25 @@ func Setup() *gin.Engine {
 		// 软件源搬运
 		api.POST("/source/fetch", handler.FetchSource)
 		api.POST("/source/import", handler.ImportApps)
+
+		// ==================== 越狱源管理（独立模块）====================
+		// 源
+		api.GET("/jb/repos", handler.GetJbRepoList)
+		api.POST("/jb/repos", handler.CreateJbRepo)
+		api.PUT("/jb/repos/:id", handler.UpdateJbRepo)
+		api.DELETE("/jb/repos/:id", handler.DeleteJbRepo)
+		api.POST("/jb/repos/:id/build", handler.BuildJbRepo)
+		api.POST("/jb/build-all", handler.BuildAllJbRepos)
+		api.GET("/jb/summary", handler.GetJbSummary)
+		// 包
+		api.GET("/jb/packages", handler.GetJbPackageList)
+		api.GET("/jb/packages/:id", handler.GetJbPackage)
+		api.POST("/jb/packages", handler.CreateJbPackage)
+		api.PUT("/jb/packages/:id", handler.UpdateJbPackage)
+		api.DELETE("/jb/packages/:id", handler.DeleteJbPackage)
+		api.POST("/jb/packages/batch-delete", handler.BatchDeleteJbPackage)
+		// deb 上传解析
+		api.POST("/jb/upload/deb", handler.UploadDeb)
 	}
 
 	// 托管前端静态文件（dist目录）- SPA支持
@@ -118,6 +139,7 @@ func Setup() *gin.Engine {
 			path == "/Blacklist" ||
 			strings.HasPrefix(path, "/Blacklist/") ||
 			strings.HasPrefix(path, "/uploads/") ||
+			strings.HasPrefix(path, "/jb/") ||
 			strings.HasPrefix(path, "/assets/") {
 			c.JSON(404, gin.H{"code": 404, "msg": "not found"})
 			return

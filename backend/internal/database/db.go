@@ -1,7 +1,10 @@
 package database
 
 import (
+	"log"
+
 	"go-source/config"
+	"go-source/internal/model"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -18,5 +21,10 @@ func Init(cfg *config.Config) error {
 		return err
 	}
 	DB = db
+
+	// 越狱源模块表结构自动迁移（老站点升级时无需重新安装）
+	if err := db.AutoMigrate(&model.JbRepo{}, &model.JbPackage{}); err != nil {
+		log.Printf("[DB] 越狱源表结构迁移失败: %v", err)
+	}
 	return nil
 }

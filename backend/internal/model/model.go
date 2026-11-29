@@ -102,6 +102,69 @@ type Config struct {
 
 func (Config) TableName() string { return "fa_config" }
 
+// JbRepo 越狱源（APT 仓库）
+type JbRepo struct {
+	ID            uint   `gorm:"primaryKey;column:id" json:"id"`
+	Name          string `gorm:"column:name;size:100" json:"name"`            // 源名称（Release: Label）
+	Slug          string `gorm:"column:slug;size:64;uniqueIndex" json:"slug"` // URL 路径：/jb/<slug>/
+	Description   string `gorm:"column:description;type:text" json:"description"`
+	Maintainer    string `gorm:"column:maintainer;size:100" json:"maintainer"` // 维护者（Release: Origin）
+	Author        string `gorm:"column:author;size:100" json:"author"`
+	Icon          string `gorm:"column:icon;size:500" json:"icon"`     // 源图标（CydiaIcon.png / repo.json icon）
+	Banner        string `gorm:"column:banner;size:500" json:"banner"` // Sileo 横幅
+	TintColor     string `gorm:"column:tint_color;size:32" json:"tint_color"`
+	Homepage      string `gorm:"column:homepage;size:500" json:"homepage"`
+	Suite         string `gorm:"column:suite;size:64" json:"suite"`
+	Codename      string `gorm:"column:codename;size:64" json:"codename"`
+	Architectures string `gorm:"column:architectures;size:200" json:"architectures"`
+	Components    string `gorm:"column:components;size:64" json:"components"`
+	Version       string `gorm:"column:version;size:32" json:"version"`
+	Enabled       int    `gorm:"column:enabled;default:1" json:"enabled"` // 1 启用 0 停用
+	Weigh         int    `gorm:"column:weigh;default:0" json:"weigh"`
+	PkgCount      int    `gorm:"column:pkg_count;default:0" json:"pkg_count"`
+	BuildTime     int64  `gorm:"column:build_time;default:0" json:"build_time"`
+	Createtime    int64  `gorm:"column:createtime;default:0" json:"createtime"`
+	Updatetime    int64  `gorm:"column:updatetime;default:0" json:"updatetime"`
+}
+
+func (JbRepo) TableName() string { return "fa_jb_repo" }
+
+// JbPackage 越狱源中的 deb 包（一个版本一条记录）
+type JbPackage struct {
+	ID             uint   `gorm:"primaryKey;column:id" json:"id"`
+	RepoID         uint   `gorm:"column:repo_id;index" json:"repo_id"`
+	Package        string `gorm:"column:package;size:200;index" json:"package"` // Bundle identifier
+	Name           string `gorm:"column:name;size:200" json:"name"`             // 显示名称（Name:）
+	Version        string `gorm:"column:version;size:64" json:"version"`
+	Architecture   string `gorm:"column:architecture;size:64" json:"architecture"`
+	Section        string `gorm:"column:section;size:64" json:"section"`
+	Maintainer     string `gorm:"column:maintainer;size:200" json:"maintainer"`
+	Author         string `gorm:"column:author;size:200" json:"author"`
+	Depends        string `gorm:"column:depends;size:500" json:"depends"`
+	Conflicts      string `gorm:"column:conflicts;size:500" json:"conflicts"`
+	Provides       string `gorm:"column:provides;size:500" json:"provides"`
+	Replaces       string `gorm:"column:replaces;size:500" json:"replaces"`
+	Description    string `gorm:"column:description;type:text" json:"description"`
+	Depiction      string `gorm:"column:depiction;size:500" json:"depiction"`
+	SileoDepiction string `gorm:"column:sileo_depiction;size:500" json:"sileo_depiction"`
+	Tag            string `gorm:"column:tag;size:200" json:"tag"`
+	Icon           string `gorm:"column:icon;size:500" json:"icon"`
+	Homepage       string `gorm:"column:homepage;size:500" json:"homepage"`
+	Filename       string `gorm:"column:filename;size:300" json:"filename"` // 相对源根：./debs/xxx.deb
+	Size           int64  `gorm:"column:size;default:0" json:"size"`
+	InstalledSize  int64  `gorm:"column:installed_size;default:0" json:"installed_size"`
+	MD5            string `gorm:"column:md5;size:32" json:"md5"`
+	SHA1           string `gorm:"column:sha1;size:40" json:"sha1"`
+	SHA256         string `gorm:"column:sha256;size:64" json:"sha256"`
+	Status         string `gorm:"column:status;size:20;default:'active'" json:"status"` // active / hidden
+	Featured       int    `gorm:"column:featured;default:0" json:"featured"`            // 0 普通 1 Sileo 精选
+	Weigh          int    `gorm:"column:weigh;default:0" json:"weigh"`
+	Createtime     int64  `gorm:"column:createtime;default:0" json:"createtime"`
+	Updatetime     int64  `gorm:"column:updatetime;default:0" json:"updatetime"`
+}
+
+func (JbPackage) TableName() string { return "fa_jb_package" }
+
 // AdminLog 管理员日志
 type AdminLog struct {
 	ID         uint   `gorm:"primaryKey;column:id" json:"id"`

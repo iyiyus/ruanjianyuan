@@ -38,6 +38,10 @@ export default ({ mode }: { mode: string }) => {
         '/uploads': {
           target: VITE_API_PROXY_URL,
           changeOrigin: true
+        },
+        '/jb': {
+          target: VITE_API_PROXY_URL,
+          changeOrigin: true
         }
       },
       host: true

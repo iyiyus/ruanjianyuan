@@ -227,7 +227,7 @@
 
   interface SearchBarEmits {
     reset: []
-    search: []
+    search: [params: Record<string, any>]
   }
 
   const emit = defineEmits<SearchBarEmits>()
@@ -348,7 +348,7 @@
    * 处理搜索事件
    */
   const handleSearch = () => {
-    emit('search')
+    emit('search', { ...(modelValue.value || {}) })
   }
 
   defineExpose({

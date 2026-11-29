@@ -75,6 +75,40 @@ func GetMenus(c *gin.Context) {
 			},
 		},
 		{
+			"path":      "/jailbreak",
+			"name":      "Jailbreak",
+			"component": "/index/index",
+			"meta": map[string]interface{}{
+				"title": "越狱源管理",
+				"icon":  "ri:terminal-box-line",
+				"roles": []string{"R_SUPER", "R_ADMIN"},
+			},
+			"children": []map[string]interface{}{
+				{
+					"path":      "sources",
+					"name":      "JailbreakSources",
+					"component": "/jailbreak/sources",
+					"meta": map[string]interface{}{
+						"title":     "越狱源",
+						"icon":      "ri:database-2-line",
+						"keepAlive": true,
+						"roles":     []string{"R_SUPER", "R_ADMIN"},
+					},
+				},
+				{
+					"path":      "packages",
+					"name":      "JailbreakPackages",
+					"component": "/jailbreak/packages",
+					"meta": map[string]interface{}{
+						"title":     "插件包管理",
+						"icon":      "ri:archive-2-line",
+						"keepAlive": true,
+						"roles":     []string{"R_SUPER", "R_ADMIN"},
+					},
+				},
+			},
+		},
+		{
 			"path":      "/system/user",
 			"name":      "User",
 			"component": "/system/user",

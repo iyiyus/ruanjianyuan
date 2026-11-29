@@ -1,6 +1,7 @@
 import { AppRouteRecord } from '@/types/router'
 import { dashboardRoutes } from './dashboard'
 import { sourceRoutes, kamiRoutes, securityRoutes, apiDocRoute, importSourceRoute } from './source'
+import { jailbreakRoutes } from './jailbreak'
 
 const userCenterRoute: AppRouteRecord = {
   path: '/system/user-center',
@@ -18,6 +19,7 @@ export const routeModules: AppRouteRecord[] = [
   dashboardRoutes,
   ...sourceRoutes,
   ...kamiRoutes,
+  ...jailbreakRoutes,
   ...securityRoutes,
   apiDocRoute,
   importSourceRoute,

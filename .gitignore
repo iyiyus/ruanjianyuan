@@ -1,19 +1,19 @@
 # 依赖
-中后台/node_modules/
-go-source/vendor/
+frontend/node_modules/
+backend/vendor/
 
 # 构建产物
-中后台/dist/
-中后台/dist*/
-go-source/go-source-linux
-go-source/go-source.exe
-go-source/go-source
+frontend/dist/
+frontend/dist*/
+backend/backend-linux
+backend/backend.exe
+backend/backend
 
 # 运行时文件
-go-source/.env
-go-source/install.lock
-go-source/uploads/
-go-source/*.sql
+backend/.env
+backend/install.lock
+backend/uploads/
+backend/*.sql
 
 # 前端环境变量（含敏感信息）
 中后台/.env.local
@@ -28,6 +28,7 @@ php/
 软件源搬运+图标搜索/
 zsign 2/
 deploy/
+参考/
 
 # 系统文件
 .DS_Store
