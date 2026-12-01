@@ -78,9 +78,33 @@ export function batchDeleteKami(ids: number[]) {
 }
 
 // ===== 软件源搬运 =====
-export function fetchRemoteSource(params: { url: string; udid?: string }) {
-  return request.post<any>({ url: '/api/source/fetch', params })
+export function fetchRemoteSource(params: { url: string; udid?: string; nocache?: boolean }) {
+  // 拉取 + 解密最长约 30 秒，放宽超时
+  return request.post<any>({ url: '/api/source/fetch', params, timeout: 40000 })
 }
 export function importApps(apps: any[]) {
   return request.post<any>({ url: '/api/source/import', params: { apps } })
+}
+
+// ===== systemd 服务（开机自启 / 崩溃自动拉起） =====
+export interface SystemdStatus {
+  supported: boolean
+  registered: boolean
+  enabled: boolean
+  active: string
+  under_unit: boolean
+  service_name: string
+  exe_path: string
+  work_dir: string
+  message?: string
+}
+export function fetchSystemdStatus(serviceName?: string, silent = false) {
+  return request.get<SystemdStatus>({
+    url: '/api/system/systemd-status',
+    params: { serviceName },
+    showErrorMessage: !silent
+  })
+}
+export function registerSystemd(serviceName?: string) {
+  return request.post<SystemdStatus>({ url: '/api/system/register-systemd', params: { serviceName } })
 }

@@ -5,9 +5,12 @@ backend/vendor/
 # 构建产物
 frontend/dist/
 frontend/dist*/
+backend/dist/
 backend/backend-linux
 backend/backend.exe
 backend/backend
+backend/go-source.exe
+backend/go-source
 
 # 运行时文件
 backend/.env

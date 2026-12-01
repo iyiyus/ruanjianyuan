@@ -76,6 +76,55 @@ export const apiDocRoute: AppRouteRecord = {
   }
 }
 
+export const dataToolRoutes: AppRouteRecord[] = [
+  {
+    path: '/data',
+    name: 'DataTools',
+    component: '/index/index',
+    meta: {
+      title: '数据维护',
+      icon: 'ri:database-line',
+      roles: ['R_SUPER']
+    },
+    children: [
+      {
+        path: 'import',
+        name: 'DataImport',
+        component: '/data/import',
+        meta: {
+          title: '数据导入',
+          icon: 'ri:upload-cloud-2-line',
+          keepAlive: true,
+          roles: ['R_SUPER']
+        }
+      },
+      {
+        path: 'repair',
+        name: 'DataRepair',
+        component: '/data/repair',
+        meta: {
+          title: '数据库修复',
+          icon: 'ri:tools-line',
+          keepAlive: true,
+          roles: ['R_SUPER']
+        }
+      }
+    ]
+  }
+]
+
+export const resourceLibraryRoute: AppRouteRecord = {
+  path: '/resource/library',
+  name: 'ResourceLibrary',
+  component: '/resource/library',
+  meta: {
+    title: '资源库管理',
+    icon: 'ri:folder-open-line',
+    keepAlive: true,
+    roles: ['R_SUPER']
+  }
+}
+
 export const importSourceRoute: AppRouteRecord = {
   path: '/import-source',
   name: 'ImportSource',

@@ -56,12 +56,56 @@
           </ElCol>
           <ElCol :span="12">
             <ElFormItem label="源图标">
-              <ElInput v-model="form.icon" placeholder="https://.../icon.png" />
+              <div class="flex gap-2 w-full items-center">
+                <ElInput v-model="form.icon" placeholder="图标地址，或点右侧上传" />
+                <img
+                  v-if="form.icon"
+                  :src="fullUrl(form.icon)"
+                  class="jb-img-preview"
+                  @error="onImgError"
+                />
+                <ElUpload
+                  :action="uploadAction"
+                  :headers="uploadHeaders"
+                  :show-file-list="false"
+                  :on-success="(r: any) => handleUploadSuccess(r, 'icon')"
+                  :on-error="handleUploadError"
+                  :before-upload="(f: any) => beforeImgUpload(f, 'icon')"
+                  accept="image/*"
+                  style="flex-shrink: 0"
+                >
+                  <ElButton plain :loading="uploadingField === 'icon'">
+                    <el-icon><Upload /></el-icon>
+                  </ElButton>
+                </ElUpload>
+              </div>
             </ElFormItem>
           </ElCol>
           <ElCol :span="12">
             <ElFormItem label="Sileo 横幅">
-              <ElInput v-model="form.banner" placeholder="https://.../banner.png" />
+              <div class="flex gap-2 w-full items-center">
+                <ElInput v-model="form.banner" placeholder="横幅地址，或点右侧上传" />
+                <img
+                  v-if="form.banner"
+                  :src="fullUrl(form.banner)"
+                  class="jb-img-preview jb-img-preview--wide"
+                  @error="onImgError"
+                />
+                <ElUpload
+                  :action="uploadAction"
+                  :headers="uploadHeaders"
+                  :show-file-list="false"
+                  :on-success="(r: any) => handleUploadSuccess(r, 'banner')"
+                  :on-error="handleUploadError"
+                  :before-upload="(f: any) => beforeImgUpload(f, 'banner')"
+                  accept="image/*"
+                  style="flex-shrink: 0"
+                >
+                  <ElButton plain :loading="uploadingField === 'banner'">
+                    <el-icon><Upload /></el-icon>
+                  </ElButton>
+                </ElUpload>
+              </div>
             </ElFormItem>
           </ElCol>
           <ElCol :span="12">
@@ -91,7 +135,7 @@
           </ElCol>
           <ElCol :span="12">
             <ElFormItem label="架构">
-              <ElInput v-model="form.architectures" placeholder="iphoneos-arm,iphoneos-arm64" />
+              <ElInput v-model="form.architectures" placeholder="iphoneos-arm iphoneos-arm64（空格分隔）" />
             </ElFormItem>
           </ElCol>
           <ElCol :span="12">
@@ -151,13 +195,60 @@
     fetchBuildAllJbRepos
   } from '@/api/jailbreak'
   import { useTable } from '@/hooks/core/useTable'
-  import { ElTag, ElMessageBox } from 'element-plus'
+  import { ElTag, ElMessage, ElMessageBox } from 'element-plus'
+  import { Upload } from '@element-plus/icons-vue'
   import ArtButtonTable from '@/components/core/forms/art-button-table/index.vue'
   import { useClipboard } from '@vueuse/core'
+  import { useUserStore } from '@/store/modules/user'
 
   defineOptions({ name: 'JailbreakSources' })
 
   const { copy } = useClipboard()
+  const userStore = useUserStore()
+
+  const uploadAction = '/api/upload'
+  const uploadHeaders = computed(() => ({ Authorization: userStore.accessToken }))
+  const uploadingField = ref('')
+
+  /** 相对路径补全为完整地址，便于预览本地 /uploads 下的图片 */
+  function fullUrl(url: string) {
+    if (!url) return ''
+    if (/^https?:\/\//i.test(url)) return url
+    return url.startsWith('/') ? window.location.origin + url : url
+  }
+
+  function onImgError(e: Event) {
+    const el = e.target as HTMLImageElement
+    el.style.display = 'none'
+  }
+
+  function beforeImgUpload(file: File, field: 'icon' | 'banner') {
+    if (!file.type.startsWith('image/')) {
+      ElMessage.error('只支持图片格式')
+      return false
+    }
+    if (file.size / 1024 / 1024 > 5) {
+      ElMessage.error('图片不能超过 5MB')
+      return false
+    }
+    uploadingField.value = field
+    return true
+  }
+
+  function handleUploadSuccess(res: any, field: 'icon' | 'banner') {
+    uploadingField.value = ''
+    if (res?.code === 200 && res?.data?.url) {
+      form.value[field] = res.data.url
+      ElMessage.success(field === 'icon' ? '图标已上传' : '横幅已上传')
+      return
+    }
+    ElMessage.error(res?.msg || '上传失败')
+  }
+
+  function handleUploadError() {
+    uploadingField.value = ''
+    ElMessage.error('上传失败，请检查登录状态或文件大小')
+  }
 
   const searchForm = ref({ name: '' })
   const searchItems = [
@@ -177,7 +268,7 @@
     homepage: '',
     suite: 'stable',
     codename: 'ios',
-    architectures: 'iphoneos-arm,iphoneos-arm64',
+    architectures: 'iphoneos-arm iphoneos-arm64',
     components: 'main',
     version: '1.0.0',
     enabled: 1,
@@ -318,3 +409,20 @@
     })
   }
 </script>
+
+<style scoped lang="scss">
+  .jb-img-preview {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--el-border-color);
+    flex-shrink: 0;
+    background: var(--el-fill-color-light);
+  }
+
+  .jb-img-preview--wide {
+    width: 88px;
+    height: 40px;
+  }
+</style>

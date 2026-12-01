@@ -10,6 +10,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -120,6 +124,15 @@ func BuildRepo(repo *model.JbRepo, pkgs []model.JbPackage, rootDir, baseURL stri
 			size, md5sum, sha1sum, sha256sum = s, m5, s1, s256
 		}
 
+		// 数据库字段缺失时用 deb 内 control 的信息补齐，保证 Cydia/Sileo 显示完整
+		if p.Name == "" || p.Architecture == "" || p.Section == "" || p.Maintainer == "" ||
+			p.Author == "" || p.Description == "" || p.Depiction == "" || p.Tag == "" ||
+			p.InstalledSize == 0 || p.Depends == "" || p.Homepage == "" {
+			if meta, err := ParseDeb(filePath); err == nil {
+				mergeDebMeta(&p, meta)
+			}
+		}
+
 		var b strings.Builder
 		writeControlField(&b, "Package", p.Package)
 		if p.Name != "" {
@@ -220,9 +233,9 @@ func BuildRepo(repo *model.JbRepo, pkgs []model.JbPackage, rootDir, baseURL stri
 		"url":         result.SourceURL,
 		"name":        defaultString(repo.Name, repo.Slug),
 		"description": repo.Description,
-		"icon":        repo.Icon,
-		"banner":      repo.Banner,
-		"tintColor":   defaultString(repo.TintColor, "#2cb5e8"),
+		"icon":        absoluteAsset(baseURL, repo.Icon),
+		"banner":      absoluteAsset(baseURL, repo.Banner),
+		"tintColor":   defaultString(NormalizeTintColor(repo.TintColor), "#2cb5e8"),
 	}
 	metaPath := filepath.Join(dir, "repo.json")
 	if data, err := json.MarshalIndent(repoMeta, "", "  "); err == nil {
@@ -293,6 +306,61 @@ func escapeControlDescription(s string) string {
 	return b.String()
 }
 
+// mergeDebMeta 用 deb control 的信息补齐数据库里缺失的字段
+func mergeDebMeta(p *model.JbPackage, m *DebMetadata) {
+	if p.Name == "" {
+		p.Name = m.Name
+	}
+	if p.Version == "" {
+		p.Version = m.Version
+	}
+	if p.Architecture == "" {
+		p.Architecture = m.Architecture
+	}
+	if p.Section == "" {
+		p.Section = m.Section
+	}
+	if p.Maintainer == "" {
+		p.Maintainer = m.Maintainer
+	}
+	if p.Author == "" {
+		p.Author = m.Author
+	}
+	if p.Depends == "" {
+		p.Depends = m.Depends
+	}
+	if p.Conflicts == "" {
+		p.Conflicts = m.Conflicts
+	}
+	if p.Provides == "" {
+		p.Provides = m.Provides
+	}
+	if p.Replaces == "" {
+		p.Replaces = m.Replaces
+	}
+	if p.Description == "" {
+		p.Description = m.Description
+	}
+	if p.Depiction == "" {
+		p.Depiction = m.Depiction
+	}
+	if p.SileoDepiction == "" {
+		p.SileoDepiction = m.SileoDepiction
+	}
+	if p.Tag == "" {
+		p.Tag = m.Tag
+	}
+	if p.Icon == "" {
+		p.Icon = m.Icon
+	}
+	if p.Homepage == "" {
+		p.Homepage = m.Homepage
+	}
+	if p.InstalledSize == 0 {
+		p.InstalledSize = m.InstalledSize
+	}
+}
+
 func defaultString(v, def string) string {
 	if strings.TrimSpace(v) == "" {
 		return def
@@ -339,7 +407,7 @@ func writeReleaseFile(releasePath string, indexPaths []string, repo *model.JbRep
 	b.WriteString("Suite: " + defaultString(repo.Suite, "stable") + "\n")
 	b.WriteString("Version: " + defaultString(repo.Version, "1.0") + "\n")
 	b.WriteString("Codename: " + defaultString(repo.Codename, "ios") + "\n")
-	b.WriteString("Architectures: " + defaultString(repo.Architectures, "iphoneos-arm iphoneos-arm64") + "\n")
+	b.WriteString("Architectures: " + defaultString(NormalizeArchitectures(repo.Architectures), "iphoneos-arm iphoneos-arm64") + "\n")
 	b.WriteString("Components: " + defaultString(repo.Components, "main") + "\n")
 	if repo.Description != "" {
 		b.WriteString("Description: " + strings.ReplaceAll(repo.Description, "\n", " ") + "\n")
@@ -387,36 +455,79 @@ func writeReleaseFile(releasePath string, indexPaths []string, repo *model.JbRep
 	return os.WriteFile(releasePath, b.Bytes(), 0o644)
 }
 
-// writeFeaturedFile 生成 Sileo 精选横幅配置
+// writeFeaturedFile 生成 Sileo 精选横幅配置（FeaturedBannersView 格式）
+// 横幅图片优先级：包横幅 → 源横幅 → 包图标 → 源图标；都没有的包不进横幅
 func writeFeaturedFile(path string, featured []model.JbPackage, repo *model.JbRepo, baseURL string) error {
 	type banner struct {
-		URL      string `json:"url,omitempty"`
-		Package  string `json:"package"`
-		Title    string `json:"title"`
-		Subtitle string `json:"subtitle,omitempty"`
+		URL        string `json:"url"`
+		Title      string `json:"title"`
+		Package    string `json:"package"`
+		HideShadow bool   `json:"hideShadow"`
 	}
-	var banners []banner
+	banners := make([]banner, 0, len(featured))
 	for _, p := range featured {
-		url := p.Depiction
-		if url == "" {
-			url = p.SileoDepiction
+		img := firstNonEmpty(p.Banner, repo.Banner, p.Icon, repo.Icon)
+		if img == "" {
+			continue
 		}
 		title := p.Name
 		if title == "" {
 			title = p.Package
 		}
-		banners = append(banners, banner{URL: url, Package: p.Package, Title: title, Subtitle: p.Version})
+		banners = append(banners, banner{URL: absoluteAsset(baseURL, img), Title: title, Package: p.Package})
 	}
 	payload := map[string]interface{}{
-		"class":     "FeatureBanners",
-		"tintColor": defaultString(repo.TintColor, "#2cb5e8"),
-		"banners":   banners,
+		"class":            "FeaturedBannersView",
+		"itemSize":         "{263, 148}",
+		"itemCornerRadius": 8,
+		"banners":          banners,
 	}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(path, data, 0o644)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// NormalizeArchitectures 架构列表统一为空格分隔（Debian Release 规范）
+func NormalizeArchitectures(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == '，' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}), " ")
+}
+
+// NormalizeTintColor 主题色补齐 "#" 前缀，非法值返回空
+func NormalizeTintColor(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	hex := strings.TrimPrefix(s, "#")
+	switch len(hex) {
+	case 3, 6, 8:
+	default:
+		return ""
+	}
+	for _, r := range hex {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
+			return ""
+		}
+	}
+	return "#" + hex
+}
+
+// HashDebFile 计算文件大小与 md5/sha1/sha256
+func HashDebFile(path string) (size int64, md5sum, sha1sum, sha256sum string, err error) {
+	return hashDebFile(path)
 }
 
 // ensureCydiaIcon 生成源根目录的 CydiaIcon.png
@@ -462,7 +573,42 @@ func ensureCydiaIcon(repoDir, icon string) error {
 	if len(data) == 0 {
 		return nil
 	}
-	return os.WriteFile(filepath.Join(repoDir, "CydiaIcon.png"), data, 0o644)
+	return os.WriteFile(filepath.Join(repoDir, "CydiaIcon.png"), toPNG(data), 0o644)
+}
+
+// absoluteAsset 把相对资源路径补成完整 URL，客户端才能直接加载
+func absoluteAsset(baseURL, asset string) string {
+	asset = strings.TrimSpace(asset)
+	if asset == "" {
+		return ""
+	}
+	lower := strings.ToLower(asset)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return asset
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		return asset
+	}
+	return base + "/" + strings.TrimPrefix(asset, "/")
+}
+
+var pngMagic = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+
+// toPNG 保证 CydiaIcon.png 是真正的 PNG，jpg/gif 上传也能被客户端正确显示
+func toPNG(data []byte) []byte {
+	if len(data) >= 8 && bytes.Equal(data[:8], pngMagic) {
+		return data
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return data
+	}
+	return buf.Bytes()
 }
 
 // hashDebFile 计算 deb 的 md5/sha1/sha256 与大小

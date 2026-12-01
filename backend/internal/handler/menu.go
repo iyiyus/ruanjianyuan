@@ -109,6 +109,51 @@ func GetMenus(c *gin.Context) {
 			},
 		},
 		{
+			"path":      "/data",
+			"name":      "DataTools",
+			"component": "/index/index",
+			"meta": map[string]interface{}{
+				"title": "数据维护",
+				"icon":  "ri:database-line",
+				"roles": []string{"R_SUPER"},
+			},
+			"children": []map[string]interface{}{
+				{
+					"path":      "import",
+					"name":      "DataImport",
+					"component": "/data/import",
+					"meta": map[string]interface{}{
+						"title":     "数据导入",
+						"icon":      "ri:upload-cloud-2-line",
+						"keepAlive": true,
+						"roles":     []string{"R_SUPER"},
+					},
+				},
+				{
+					"path":      "repair",
+					"name":      "DataRepair",
+					"component": "/data/repair",
+					"meta": map[string]interface{}{
+						"title":     "数据库修复",
+						"icon":      "ri:tools-line",
+						"keepAlive": true,
+						"roles":     []string{"R_SUPER"},
+					},
+				},
+			},
+		},
+		{
+			"path":      "/resource/library",
+			"name":      "ResourceLibrary",
+			"component": "/resource/library",
+			"meta": map[string]interface{}{
+				"title":     "资源库管理",
+				"icon":      "ri:folder-open-line",
+				"keepAlive": true,
+				"roles":     []string{"R_SUPER"},
+			},
+		},
+		{
 			"path":      "/system/user",
 			"name":      "User",
 			"component": "/system/user",

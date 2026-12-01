@@ -6,14 +6,21 @@
         <ElInput v-model="form.url" placeholder="如 https://app.rrovo.cn/appstore" clearable
           @keyup.enter="handleFetch" style="flex:2" />
         <span class="text-sm text-g-600 flex-shrink-0">UDID</span>
-        <ElInput v-model="form.udid" placeholder="可选，用于解锁付费内容" clearable style="flex:1" />
+        <ElInput v-model="form.udid" placeholder="可选，已激活设备号可获取付费应用链接" clearable style="flex:1" />
+        <ElCheckbox v-model="form.nocache" class="flex-shrink-0">强制刷新</ElCheckbox>
         <ElButton type="primary" :loading="fetching" @click="handleFetch" v-ripple>获取数据</ElButton>
       </div>
-      <ElAlert class="mt-3" type="warning" :closable="false" show-icon>
+      <ElAlert class="mt-3" type="info" :closable="false" show-icon>
         <template #title>
-          仅支持未加密软件源。该软件源无法搬运。
+          支持普通源与加密源（appstore 密文自动解密）。结果缓存 10 分钟，勾选"强制刷新"可重新拉取。
         </template>
       </ElAlert>
+      <div v-if="fetchMeta" class="flex items-center gap-2 mt-2">
+        <ElTag size="small" :type="fetchMeta.encrypted ? 'success' : 'info'">
+          {{ fetchMeta.encrypted ? '加密源，已解密' : '未加密源' }}
+        </ElTag>
+        <ElTag size="small" type="info">{{ fetchMeta.cache === 'HIT' ? '来自缓存' : '实时拉取' }}</ElTag>
+      </div>
 
       <!-- 历史记录 -->
       <div v-if="history.length > 0" class="flex items-center gap-2 mt-1">
@@ -84,7 +91,8 @@
 
   defineOptions({ name: 'ImportSource' })
 
-  const form = ref({ url: '', udid: '' })
+  const form = ref({ url: '', udid: '', nocache: false })
+  const fetchMeta = ref<{ encrypted: boolean; cache: string } | null>(null)
   const apps = ref<any[]>([])
   const selectedIndexes = ref<Set<number>>(new Set())
   const fetching = ref(false)
@@ -130,10 +138,16 @@
     fetching.value = true
     fetched.value = false
     apps.value = []
+    fetchMeta.value = null
     selectedIndexes.value = new Set()
     try {
-      const data = await fetchRemoteSource({ url: form.value.url.trim(), udid: form.value.udid.trim() || undefined })
+      const data = await fetchRemoteSource({
+        url: form.value.url.trim(),
+        udid: form.value.udid.trim() || undefined,
+        nocache: form.value.nocache || undefined
+      })
       apps.value = data.apps || []
+      fetchMeta.value = { encrypted: !!data._encrypted, cache: data._cache || 'MISS' }
       fetched.value = true
       currentPage.value = 1
       saveHistory(form.value.url.trim())

@@ -13,6 +13,7 @@
         <ElStep title="许可协议" />
         <ElStep title="环境检测" />
         <ElStep title="系统配置" />
+        <ElStep title="自动启动" />
         <ElStep title="安装完成" />
       </ElSteps>
 
@@ -105,7 +106,7 @@
                     </ElFormItem>
                   </ElCol>
                   <ElCol :span="12">
-                    <ElFormItem label="GO项目名称">
+                    <ElFormItem label="GO项目名称 / systemd 服务名">
                       <ElInput v-model="form.projectName" placeholder="如 go-source" />
                     </ElFormItem>
                   </ElCol>
@@ -140,12 +141,51 @@
           </ElForm>
           <div class="step-footer">
             <ElButton @click="currentStep--">上一步</ElButton>
-            <ElButton type="primary" :loading="installing" @click="doInstall" v-ripple>立即部署</ElButton>
+            <ElButton type="primary" @click="goSystemdStep" v-ripple>下一步</ElButton>
           </div>
         </template>
 
-        <!-- Step 3: 完成 -->
+        <!-- Step 3: 注册 systemd 服务 -->
         <template v-if="currentStep === 3">
+          <h3 class="step-title">注册 systemd 服务</h3>
+          <p class="step-desc">
+            注册后程序开机自启、崩溃 5 秒后自动拉起，安装完成后自动切换到 systemd 托管。已用宝塔 Go 项目管理器托管可跳过
+          </p>
+          <div v-if="systemdStatus === 'idle'" class="systemd-tip">
+            点击下方按钮，系统将自动写入并启用服务「{{ serviceName }}」
+          </div>
+          <div v-else-if="systemdStatus === 'success'" class="systemd-result">
+            ✓ systemd 服务「{{ systemdResult?.service_name }}」注册成功，程序路径：{{ systemdResult?.exe_path }}，工作目录：{{ systemdResult?.work_dir }}
+          </div>
+          <div v-else-if="systemdStatus === 'error'" class="systemd-error">
+            ✗ 注册失败：{{ systemdError }}。可跳过后手动执行 bash install-service.sh
+          </div>
+          <div class="step-footer">
+            <ElButton @click="currentStep--">上一步</ElButton>
+            <ElButton
+              v-if="systemdStatus !== 'success'"
+              :type="systemdStatus === 'error' ? 'default' : 'primary'"
+              :loading="registeringSystemd"
+              @click="registerSystemd"
+              v-ripple
+            >
+              注册 systemd 服务
+            </ElButton>
+            <ElButton
+              v-if="systemdStatus === 'success'"
+              type="primary"
+              :loading="installing"
+              @click="doInstall"
+              v-ripple
+            >
+              立即部署
+            </ElButton>
+            <ElButton v-else :loading="installing" plain @click="doInstall">跳过，直接部署</ElButton>
+          </div>
+        </template>
+
+        <!-- Step 4: 完成 -->
+        <template v-if="currentStep === 4">
           <div class="done-wrap">
             <div class="done-icon">✓</div>
             <h3 class="step-title">安装完成</h3>
@@ -167,7 +207,10 @@
                 <span>✓ 服务已重启完成</span>
               </template>
               <template v-else-if="restartStatus === 'timeout'">
-                <span>⚠️ 重启超时，请手动在宝塔重启 Go 项目</span>
+                <span v-if="result.restartMode === 'systemd'">
+                  ⚠️ 重启超时，请执行 systemctl status {{ result.serviceName }} 查看原因
+                </span>
+                <span v-else>⚠️ 重启超时，请手动在宝塔重启 Go 项目</span>
               </template>
             </div>
 
@@ -236,15 +279,50 @@
     }
   }
 
-  async function doInstall() {
+  const serviceName = computed(() => form.value.projectName.trim() || 'go-source')
+
+  // 配置校验通过后进入 systemd 注册步骤
+  async function goSystemdStep() {
     if (!formRef.value) return
     const valid = await formRef.value.validate().catch(() => false)
     if (!valid) { configTab.value = 'db'; return }
+    currentStep.value = 3
+  }
+
+  // systemd 注册
+  const registeringSystemd = ref(false)
+  const systemdStatus = ref<'idle' | 'success' | 'error'>('idle')
+  const systemdResult = ref<any>(null)
+  const systemdError = ref('')
+
+  async function registerSystemd() {
+    registeringSystemd.value = true
+    try {
+      const data: any = await request.post({
+        url: '/api/install/register-systemd',
+        params: { serviceName: serviceName.value },
+        showErrorMessage: false
+      })
+      systemdResult.value = data
+      systemdStatus.value = 'success'
+      ElMessage.success('systemd 服务注册成功')
+    } catch (e: any) {
+      systemdStatus.value = 'error'
+      systemdError.value = e?.message || '未知错误'
+    } finally {
+      registeringSystemd.value = false
+    }
+  }
+
+  async function doInstall() {
     installing.value = true
     try {
-      const data = await request.post({ url: '/api/install/run', params: form.value })
+      const data = await request.post({
+        url: '/api/install/run',
+        params: { ...form.value, projectName: serviceName.value }
+      })
       result.value = data
-      currentStep.value = 3
+      currentStep.value = 4
       startRestartPolling()
     } finally {
       installing.value = false
@@ -301,12 +379,12 @@
 
   onMounted(async () => {
     try {
-      const data = await request.get({ url: '/api/install/status' })
-      if (data.installed) {
+      const data: any = await request.get({ url: '/api/install/status' })
+      if (data?.installed) {
         // 已安装，读取后台路径跳转
         try {
-          const cfg = await request.get({ url: '/api/config/map', showErrorMessage: false })
-          const adminPath = cfg.admin_path || 'admin'
+          const cfg: any = await request.get({ url: '/api/config/map', showErrorMessage: false })
+          const adminPath = cfg?.admin_path || 'admin'
           window.location.href = '/' + adminPath
         } catch {
           window.location.href = '/admin'

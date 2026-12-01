@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -178,11 +181,11 @@ func CreateJbRepo(c *gin.Context) {
 		Author:        strings.TrimSpace(req.Author),
 		Icon:          strings.TrimSpace(req.Icon),
 		Banner:        strings.TrimSpace(req.Banner),
-		TintColor:     strings.TrimSpace(req.TintColor),
+		TintColor:     service.NormalizeTintColor(req.TintColor),
 		Homepage:      strings.TrimSpace(req.Homepage),
 		Suite:         strings.TrimSpace(req.Suite),
 		Codename:      strings.TrimSpace(req.Codename),
-		Architectures: strings.TrimSpace(req.Architectures),
+		Architectures: service.NormalizeArchitectures(req.Architectures),
 		Components:    strings.TrimSpace(req.Components),
 		Version:       strings.TrimSpace(req.Version),
 		Enabled:       1,
@@ -264,7 +267,7 @@ func UpdateJbRepo(c *gin.Context) {
 	repo.Author = strings.TrimSpace(req.Author)
 	repo.Icon = strings.TrimSpace(req.Icon)
 	repo.Banner = strings.TrimSpace(req.Banner)
-	repo.TintColor = strings.TrimSpace(req.TintColor)
+	repo.TintColor = service.NormalizeTintColor(req.TintColor)
 	repo.Homepage = strings.TrimSpace(req.Homepage)
 	if v := strings.TrimSpace(req.Suite); v != "" {
 		repo.Suite = v
@@ -272,7 +275,7 @@ func UpdateJbRepo(c *gin.Context) {
 	if v := strings.TrimSpace(req.Codename); v != "" {
 		repo.Codename = v
 	}
-	if v := strings.TrimSpace(req.Architectures); v != "" {
+	if v := service.NormalizeArchitectures(req.Architectures); v != "" {
 		repo.Architectures = v
 	}
 	if v := strings.TrimSpace(req.Components); v != "" {
@@ -444,6 +447,7 @@ type JbPackageReq struct {
 	SileoDepiction string `json:"sileo_depiction"`
 	Tag            string `json:"tag"`
 	Icon           string `json:"icon"`
+	Banner         string `json:"banner"`
 	Homepage       string `json:"homepage"`
 	Filename       string `json:"filename"`
 	Size           int64  `json:"size"`
@@ -454,6 +458,7 @@ type JbPackageReq struct {
 	Status         string `json:"status"`
 	Featured       *int   `json:"featured"`
 	Weigh          *int   `json:"weigh"`
+	UploadToken    string `json:"upload_token"` // 上传 deb 后返回的暂存凭证，保存时才正式落盘
 }
 
 func applyJbPackageReq(p *model.JbPackage, req *JbPackageReq) {
@@ -474,6 +479,7 @@ func applyJbPackageReq(p *model.JbPackage, req *JbPackageReq) {
 	p.SileoDepiction = strings.TrimSpace(req.SileoDepiction)
 	p.Tag = strings.TrimSpace(req.Tag)
 	p.Icon = strings.TrimSpace(req.Icon)
+	p.Banner = strings.TrimSpace(req.Banner)
 	p.Homepage = strings.TrimSpace(req.Homepage)
 	if req.Filename != "" {
 		p.Filename = req.Filename
@@ -527,6 +533,16 @@ func CreateJbPackage(c *gin.Context) {
 	now := time.Now().Unix()
 	var pkg model.JbPackage
 	applyJbPackageReq(&pkg, &req)
+	if dupID := findDuplicatePackage(pkg.RepoID, pkg.Package, pkg.Version, pkg.Architecture, 0); dupID > 0 {
+		response.Fail(c, fmt.Sprintf("该源中已存在 %s %s（%s），请编辑原记录", pkg.Package, pkg.Version, pkg.Architecture))
+		return
+	}
+	if req.UploadToken != "" {
+		if err := commitPendingDeb(req.UploadToken, &repo, &pkg); err != nil {
+			response.Fail(c, err.Error())
+			return
+		}
+	}
 	pkg.Createtime = now
 	pkg.Updatetime = now
 	if err := database.DB.Create(&pkg).Error; err != nil {
@@ -552,12 +568,32 @@ func UpdateJbPackage(c *gin.Context) {
 	if req.RepoID == 0 {
 		req.RepoID = pkg.RepoID
 	}
+	oldPkg := pkg
 	oldRepoID := pkg.RepoID
 	applyJbPackageReq(&pkg, &req)
+	if dupID := findDuplicatePackage(pkg.RepoID, pkg.Package, pkg.Version, pkg.Architecture, pkg.ID); dupID > 0 {
+		response.Fail(c, fmt.Sprintf("该源中已存在 %s %s（%s）", pkg.Package, pkg.Version, pkg.Architecture))
+		return
+	}
+	if req.UploadToken != "" {
+		var repo model.JbRepo
+		if err := database.DB.First(&repo, pkg.RepoID).Error; err != nil {
+			response.Fail(c, "所属源不存在")
+			return
+		}
+		if err := commitPendingDeb(req.UploadToken, &repo, &pkg); err != nil {
+			response.Fail(c, err.Error())
+			return
+		}
+	}
 	pkg.Updatetime = time.Now().Unix()
 	if err := database.DB.Save(&pkg).Error; err != nil {
 		response.Fail(c, "保存失败: "+err.Error())
 		return
+	}
+	// 替换了 deb 且位置变化时，清理不再被引用的旧文件
+	if req.UploadToken != "" && (oldPkg.RepoID != pkg.RepoID || normalizeDebPath(oldPkg.Filename) != normalizeDebPath(pkg.Filename)) {
+		deleteJbPackageFile(&oldPkg)
 	}
 	base := requestBaseURL(c)
 	warn := ""
@@ -685,47 +721,42 @@ func UploadDeb(c *gin.Context) {
 		return
 	}
 
-	tmpDir := filepath.Join(os.TempDir(), "jb-deb-upload")
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+	// 先放暂存区，保存包时才移入源目录：取消不会留下孤儿文件，也不会覆盖线上同名 deb
+	cleanupPendingDebs()
+	pendingDir := jbPendingDir()
+	if err := os.MkdirAll(pendingDir, 0o755); err != nil {
 		response.Fail(c, "临时目录不可用")
 		return
 	}
-	tmpPath := filepath.Join(tmpDir, fmt.Sprintf("%d.deb", time.Now().UnixNano()))
-	if err := c.SaveUploadedFile(file, tmpPath); err != nil {
+	token, err := newUploadToken()
+	if err != nil {
+		response.Fail(c, "生成上传凭证失败")
+		return
+	}
+	pendingPath := filepath.Join(pendingDir, token+".deb")
+	if err := c.SaveUploadedFile(file, pendingPath); err != nil {
 		response.Fail(c, "保存文件失败")
 		return
 	}
-	defer os.Remove(tmpPath)
 
-	meta, err := service.ParseDeb(tmpPath)
+	meta, err := service.ParseDeb(pendingPath)
 	if err != nil {
+		_ = os.Remove(pendingPath)
 		response.Fail(c, "deb 解析失败: "+err.Error())
 		return
 	}
 
-	debsDir := service.DebsDir(service.JbRepoRoot, repo.Slug)
-	if err := os.MkdirAll(debsDir, 0o755); err != nil {
-		response.Fail(c, "源目录不可用")
-		return
-	}
 	name := service.SafeDebName(meta.Package, meta.Version, meta.Architecture)
-	dstPath := filepath.Join(debsDir, name)
-	_ = os.Remove(dstPath)
-	if err := os.Rename(tmpPath, dstPath); err != nil {
-		// 跨盘时退化为复制
-		data, readErr := os.ReadFile(tmpPath)
-		if readErr != nil || os.WriteFile(dstPath, data, 0o644) != nil {
-			response.Fail(c, "保存 deb 失败")
-			return
-		}
-	}
-
 	displayName := meta.Package
-	if v, ok := meta.Control["name"]; ok && strings.TrimSpace(v) != "" {
-		displayName = v
+	if strings.TrimSpace(meta.Name) != "" {
+		displayName = meta.Name
 	}
+	// 同源已有同包同版本同架构时返回其 ID，前端改为编辑该记录（替换 deb 并更新校验和）
+	existsID := findDuplicatePackage(repo.ID, meta.Package, meta.Version, meta.Architecture, 0)
 
 	response.OKMsg(c, "解析成功", gin.H{
+		"upload_token":    token,
+		"exists_id":       existsID,
 		"repo_id":         repo.ID,
 		"repo_slug":       repo.Slug,
 		"filename":        "./debs/" + name,
@@ -753,4 +784,134 @@ func UploadDeb(c *gin.Context) {
 		"installed_size":  meta.InstalledSize,
 		"control":         meta.Control,
 	})
+}
+
+// ==================== deb 暂存 ====================
+
+var uploadTokenRegexp = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+// pendingTTL 暂存 deb 的保留时长，超时未保存的自动清理
+const pendingTTL = 24 * time.Hour
+
+func jbPendingDir() string {
+	return filepath.Join(os.TempDir(), "jb-deb-pending")
+}
+
+func newUploadToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// cleanupPendingDebs 删除过期的暂存 deb
+func cleanupPendingDebs() {
+	entries, err := os.ReadDir(jbPendingDir())
+	if err != nil {
+		return
+	}
+	deadline := time.Now().Add(-pendingTTL)
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || e.IsDir() {
+			continue
+		}
+		if info.ModTime().Before(deadline) {
+			_ = os.Remove(filepath.Join(jbPendingDir(), e.Name()))
+		}
+	}
+}
+
+// normalizeDebPath 统一 filename 写法，便于比较
+func normalizeDebPath(name string) string {
+	name = strings.TrimSpace(strings.ReplaceAll(name, "\\", "/"))
+	return strings.TrimPrefix(strings.TrimPrefix(name, "./"), "/")
+}
+
+// findDuplicatePackage 查找同源同包同版本同架构的记录，返回其 ID（无则 0）
+func findDuplicatePackage(repoID uint, pkgName, version, arch string, excludeID uint) uint {
+	if repoID == 0 || strings.TrimSpace(pkgName) == "" || strings.TrimSpace(version) == "" {
+		return 0
+	}
+	db := database.DB.Model(&model.JbPackage{}).
+		Where("repo_id = ? AND package = ? AND version = ? AND architecture = ?",
+			repoID, strings.TrimSpace(pkgName), strings.TrimSpace(version), strings.TrimSpace(arch))
+	if excludeID > 0 {
+		db = db.Where("id <> ?", excludeID)
+	}
+	var exist model.JbPackage
+	if err := db.Select("id").First(&exist).Error; err != nil {
+		return 0
+	}
+	return exist.ID
+}
+
+// commitPendingDeb 把暂存 deb 移入源的 debs 目录，并用实际文件重算大小与校验和
+func commitPendingDeb(token string, repo *model.JbRepo, pkg *model.JbPackage) error {
+	if !uploadTokenRegexp.MatchString(token) {
+		return fmt.Errorf("上传凭证无效，请重新上传 deb")
+	}
+	src := filepath.Join(jbPendingDir(), token+".deb")
+	if _, err := os.Stat(src); err != nil {
+		return fmt.Errorf("暂存的 deb 已过期，请重新上传")
+	}
+	name := filepath.Base(normalizeDebPath(pkg.Filename))
+	if name == "" || name == "." || !strings.EqualFold(filepath.Ext(name), ".deb") {
+		name = service.SafeDebName(pkg.Package, pkg.Version, pkg.Architecture)
+	}
+	filename := "./debs/" + name
+
+	// 目标文件被其它记录引用时拒绝覆盖，避免对方校验和失效
+	var refs int64
+	database.DB.Model(&model.JbPackage{}).
+		Where("repo_id = ? AND filename = ? AND id <> ?", repo.ID, filename, pkg.ID).
+		Count(&refs)
+	if refs > 0 {
+		return fmt.Errorf("文件 %s 已被其它包使用，请修改版本号或先删除原记录", name)
+	}
+
+	debsDir := service.DebsDir(service.JbRepoRoot, repo.Slug)
+	if err := os.MkdirAll(debsDir, 0o755); err != nil {
+		return fmt.Errorf("源目录不可用")
+	}
+	dst := filepath.Join(debsDir, name)
+	if err := moveFile(src, dst); err != nil {
+		return fmt.Errorf("保存 deb 失败: %v", err)
+	}
+	size, m5, s1, s256, err := service.HashDebFile(dst)
+	if err != nil {
+		return fmt.Errorf("计算校验和失败: %v", err)
+	}
+	pkg.Filename = filename
+	pkg.Size, pkg.MD5, pkg.SHA1, pkg.SHA256 = size, m5, s1, s256
+	return nil
+}
+
+// moveFile 重命名，跨盘时退化为复制
+func moveFile(src, dst string) error {
+	_ = os.Remove(dst)
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		in.Close()
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		in.Close()
+		out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	in.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Remove(src)
 }

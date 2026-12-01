@@ -17,6 +17,7 @@
 - 系统配置（软件源/网站/云存储）
 - 工作台数据统计
 - 软件源搬运
+- 越狱源管理（deb 上传解析、APT 源构建、Sileo 精选、多源独立发布）
 - 安装引导系统
 
 ## 安装部署
@@ -122,6 +123,37 @@ GET /Blacklist       # 获取黑名单列表
 GET /Blacklist/check?udid=xxx  # 检查单个 UDID
 ```
 
+## 越狱源接口
+
+越狱源是独立模块（后台菜单「越狱源管理」），与上面的 App 软件源互不影响。每个源有独立 slug，构建后输出标准 APT 源目录：
+
+```
+# 公开访问（Cydia / Sileo / Zebra 添加的源地址）
+http://域名/jb/<slug>/
+http://域名/jb/<slug>/Packages        # 明文索引
+http://域名/jb/<slug>/Packages.gz     # Cydia 优先使用
+http://域名/jb/<slug>/Packages.zst    # Sileo / 新版 Zebra
+http://域名/jb/<slug>/Release         # 源信息 + 校验和
+http://域名/jb/<slug>/repo.json       # 兼容 JSON 源
+http://域名/jb/<slug>/sileo-featured.json  # Sileo 精选横幅
+http://域名/jb/<slug>/CydiaIcon.png   # 源图标
+http://域名/jb/<slug>/debs/<pkg>.deb  # 插件包本体
+
+# 管理接口（需登录，JWT）
+GET/POST        /api/jb/repos
+PUT/DELETE      /api/jb/repos/:id
+POST            /api/jb/repos/:id/build     # 重建单个源
+POST            /api/jb/build-all           # 重建全部启用源
+GET             /api/jb/summary             # 源地址概览（供前端复制）
+GET             /api/jb/packages
+POST            /api/jb/packages
+GET/PUT/DELETE  /api/jb/packages/:id
+POST            /api/jb/packages/batch-delete
+POST            /api/jb/upload/deb          # 上传 deb，自动解析 control
+```
+
+工作流：新建源 → 上传 deb（自动解析 Package/Version/Architecture/Depends/Description 等）→ 确认入库 → 构建 → 在 Cydia/Sileo 里添加 `http://域名/jb/<slug>/`。构建时会按需重新计算 deb 的 MD5/SHA1/SHA256，并用 deb 内 control 补齐后台里留空的字段。
+
 ## 目录结构
 
 ```
@@ -130,13 +162,17 @@ GET /Blacklist/check?udid=xxx  # 检查单个 UDID
 │   ├── config/         # 配置读取
 │   ├── router/         # 路由
 │   ├── internal/
-│   │   ├── handler/    # 接口处理
+│   │   ├── handler/    # 接口处理（含 jailbreak.go 越狱源）
 │   │   ├── model/      # 数据模型
+│   │   ├── service/    # deb 解析 + APT 源构建（deb.go / repobuild.go）
 │   │   ├── middleware/ # 中间件
 │   │   └── storage/    # 云存储
+│   ├── uploads/jb/     # 越狱源产物目录（<slug>/Packages、debs/…）
 │   └── dist/           # 前端构建产物（运行时需要）
 └── frontend/              # Vue3 前端源码
     ├── src/
+    │   ├── api/jailbreak.ts        # 越狱源接口封装
+    │   └── views/jailbreak/        # 越狱源 / 插件包页面
     └── package.json
 ```
 

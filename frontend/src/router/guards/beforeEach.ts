@@ -154,8 +154,8 @@ async function handleRouteGuard(
   // 0. 检查是否已安装（只检查一次，缓存结果）
   if (!installChecked && to.path !== '/install') {
     try {
-      const data = await request.get({ url: '/api/install/status', showErrorMessage: false })
-      isInstalled = data.installed
+      const data: any = await request.get({ url: '/api/install/status', showErrorMessage: false })
+      isInstalled = data?.installed ?? true
     } catch {
       isInstalled = true // 请求失败默认已安装（开发环境）
     }

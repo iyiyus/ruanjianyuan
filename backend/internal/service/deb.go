@@ -25,6 +25,7 @@ import (
 
 // DebMetadata deb 包解析出的 control 元数据与文件校验和
 type DebMetadata struct {
+	Name           string
 	Package        string
 	Version        string
 	Architecture   string
@@ -74,22 +75,23 @@ func ParseDeb(filePath string) (*DebMetadata, error) {
 	control := parseControl(controlText)
 
 	meta := &DebMetadata{
-		Package:        strings.TrimSpace(control["Package"]),
-		Version:        strings.TrimSpace(control["Version"]),
-		Architecture:   strings.TrimSpace(control["Architecture"]),
-		Section:        strings.TrimSpace(control["Section"]),
-		Maintainer:     strings.TrimSpace(control["Maintainer"]),
-		Author:         strings.TrimSpace(control["Author"]),
-		Depends:        strings.TrimSpace(control["Depends"]),
-		Conflicts:      strings.TrimSpace(control["Conflicts"]),
-		Provides:       strings.TrimSpace(control["Provides"]),
-		Replaces:       strings.TrimSpace(control["Replaces"]),
-		Description:    strings.TrimSpace(control["Description"]),
-		Depiction:      strings.TrimSpace(control["Depiction"]),
-		SileoDepiction: strings.TrimSpace(control["SileoDepiction"]),
-		Tag:            strings.TrimSpace(control["Tag"]),
-		Icon:           strings.TrimSpace(control["Icon"]),
-		Homepage:       strings.TrimSpace(control["Homepage"]),
+		Name:           controlField(control, "Name"),
+		Package:        controlField(control, "Package"),
+		Version:        controlField(control, "Version"),
+		Architecture:   controlField(control, "Architecture"),
+		Section:        controlField(control, "Section"),
+		Maintainer:     controlField(control, "Maintainer"),
+		Author:         controlField(control, "Author"),
+		Depends:        controlField(control, "Depends"),
+		Conflicts:      controlField(control, "Conflicts"),
+		Provides:       controlField(control, "Provides"),
+		Replaces:       controlField(control, "Replaces"),
+		Description:    controlField(control, "Description"),
+		Depiction:      controlField(control, "Depiction"),
+		SileoDepiction: controlField(control, "SileoDepiction"),
+		Tag:            controlField(control, "Tag"),
+		Icon:           controlField(control, "Icon"),
+		Homepage:       controlField(control, "Homepage"),
 		InstalledSize:  parseSizefield(control["Installed-Size"]),
 		FileSize:       int64(len(data)),
 		Control:        control,
@@ -112,6 +114,19 @@ func ParseDeb(filePath string) (*DebMetadata, error) {
 		meta.Architecture = "iphoneos-arm"
 	}
 	return meta, nil
+}
+
+// controlField 读取 control 字段，兼容 key 大小写差异
+func controlField(control map[string]string, key string) string {
+	if v, ok := control[key]; ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	for k, v := range control {
+		if strings.EqualFold(k, key) && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // readAr 解析 ar 归档（deb 的外层容器）

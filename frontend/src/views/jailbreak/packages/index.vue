@@ -125,8 +125,17 @@
             </ElFormItem>
           </ElCol>
           <ElCol :span="24">
+            <ElFormItem label="精选横幅">
+              <ElInput v-model="form.banner" placeholder="Sileo 精选横幅图片地址，建议 1280x720；留空用源横幅或图标" />
+            </ElFormItem>
+          </ElCol>
+          <ElCol :span="24">
             <ElFormItem label="deb 文件">
-              <ElInput v-model="form.filename" placeholder="./debs/xxx.deb，上传 deb 后自动填充" />
+              <ElInput
+                v-model="form.filename"
+                :disabled="!!form.upload_token"
+                placeholder="./debs/xxx.deb，上传 deb 后自动填充"
+              />
             </ElFormItem>
           </ElCol>
           <ElCol :span="8">
@@ -179,6 +188,7 @@
 <script setup lang="ts">
   import {
     fetchJbPackageList,
+    fetchJbPackageDetail,
     fetchCreateJbPackage,
     fetchUpdateJbPackage,
     fetchDeleteJbPackage,
@@ -242,6 +252,7 @@
     sileo_depiction: '',
     tag: '',
     icon: '',
+    banner: '',
     homepage: '',
     filename: '',
     size: 0,
@@ -251,7 +262,8 @@
     sha256: '',
     status: 'active',
     featured: 0,
-    weigh: 0
+    weigh: 0,
+    upload_token: ''
   })
   const form = ref<any>(emptyForm())
   const dialogVisible = ref(false)
@@ -342,6 +354,24 @@
     uploading.value = true
     try {
       const res = await uploadDebFile(uploadRepoId.value, file)
+      // 同源已有同版本：改为编辑原记录，只替换 deb 相关字段，保留原有配置
+      if (res.exists_id) {
+        const existing = await fetchJbPackageDetail(res.exists_id)
+        form.value = {
+          ...emptyForm(),
+          ...existing,
+          filename: res.filename || existing.filename,
+          size: res.size || 0,
+          installed_size: res.installed_size || existing.installed_size || 0,
+          md5: res.md5 || '',
+          sha1: res.sha1 || '',
+          sha256: res.sha256 || '',
+          upload_token: res.upload_token || ''
+        }
+        dialogVisible.value = true
+        ElMessage.warning('该版本已存在，保存后将替换原 deb 文件')
+        return
+      }
       form.value = {
         ...emptyForm(),
         repo_id: uploadRepoId.value,
@@ -370,7 +400,8 @@
         sha256: res.sha256 || '',
         status: 'active',
         featured: 0,
-        weigh: 0
+        weigh: 0,
+        upload_token: res.upload_token || ''
       }
       dialogVisible.value = true
       ElMessage.success('deb 解析成功，请确认信息后保存')
@@ -398,6 +429,10 @@
       const payload = { ...form.value }
       const id = payload.id
       delete payload.id
+      delete payload.repo_name
+      delete payload.createtime
+      delete payload.updatetime
+      if (!payload.upload_token) delete payload.upload_token
       if (id) {
         await fetchUpdateJbPackage(id, payload)
       } else {

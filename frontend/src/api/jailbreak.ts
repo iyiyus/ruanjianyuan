@@ -47,6 +47,7 @@ export interface JbPackage {
   sileo_depiction: string
   tag: string
   icon: string
+  banner: string
   homepage: string
   filename: string
   size: number
@@ -59,6 +60,8 @@ export interface JbPackage {
   weigh: number
   createtime: number
   updatetime: number
+  /** 上传 deb 返回的暂存凭证，保存时提交 */
+  upload_token?: string
 }
 
 export interface JbBuildResult {

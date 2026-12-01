@@ -25,13 +25,15 @@ func Setup() *gin.Engine {
 	r.GET("/api/install/status", handler.InstallStatus)
 	r.POST("/api/install/check-db", handler.InstallCheckDB)
 	r.POST("/api/install/run", handler.InstallRun)
+	r.POST("/api/install/register-systemd", handler.InstallRegisterSystemd)
 
 	// 静态文件（必须在中间件之前，否则未安装时assets被拦截）
 	r.Static("/assets", "./dist/assets")
 	r.StaticFile("/favicon.ico", "./dist/favicon.ico")
 	r.Static("/uploads", "./uploads")
 	// 越狱源（Cydia/Sileo/Zebra APT 仓库）公开目录
-	r.Static("/jb", "./uploads/jb")
+	r.GET("/jb/*filepath", handler.ServeJbRepo)
+	r.HEAD("/jb/*filepath", handler.ServeJbRepo)
 
 	// 未安装拦截（只拦截API，不拦截静态文件）
 	r.Use(middleware.RequireInstalled())
@@ -106,6 +108,25 @@ func Setup() *gin.Engine {
 
 		// 管理员日志
 		api.GET("/admin/log", handler.GetAdminLog)
+
+		// 数据导入 / 数据库修复
+		api.POST("/data/import/preview", handler.PreviewSQLImport)
+		api.POST("/data/import/run", handler.RunSQLImport)
+		api.GET("/data/repair/scan", handler.ScanDatabase)
+		api.POST("/data/repair/run", handler.RepairDatabase)
+
+		// 资源库管理（本地文件）
+		api.GET("/files/roots", handler.GetFileRoots)
+		api.GET("/files/list", handler.GetFileList)
+		api.GET("/files/images", handler.GetImageLibrary)
+		api.POST("/files/upload", handler.UploadFiles)
+		api.POST("/files/mkdir", handler.CreateFolder)
+		api.POST("/files/delete", handler.DeleteFiles)
+		api.POST("/files/clear", handler.ClearFileRoot)
+
+		// systemd 服务（开机自启 / 崩溃自动拉起）
+		api.GET("/system/systemd-status", handler.GetSystemdStatus)
+		api.POST("/system/register-systemd", handler.RegisterSystemd)
 
 		// 软件源搬运
 		api.POST("/source/fetch", handler.FetchSource)

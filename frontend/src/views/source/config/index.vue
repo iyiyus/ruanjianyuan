@@ -36,6 +36,40 @@
             </ElFormItem>
             <ElFormItem label="GO项目名称">
               <ElInput v-model="siteForm.go_project_name" placeholder="Go后端项目名称" />
+              <div class="form-tip">同时作为 systemd 服务名，对应 /etc/systemd/system/&lt;服务名&gt;.service</div>
+            </ElFormItem>
+            <ElFormItem label="自动启动">
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2">
+                  <ElButton
+                    :type="systemd?.registered ? 'success' : 'primary'"
+                    :disabled="!systemd?.supported || systemdLoading"
+                    :loading="systemdLoading"
+                    @click="handleRegisterSystemd"
+                    v-ripple
+                  >
+                    {{ systemd?.registered ? '重新注册 systemctl' : '注册 systemctl' }}
+                  </ElButton>
+                  <template v-if="systemd?.supported">
+                    <ElTag :type="systemd.registered ? 'success' : 'info'" size="small">
+                      {{ systemd.registered ? '已注册' : '未注册' }}
+                    </ElTag>
+                    <ElTag v-if="systemd.registered" :type="systemd.enabled ? 'success' : 'warning'" size="small">
+                      {{ systemd.enabled ? '开机自启' : '未自启' }}
+                    </ElTag>
+                    <ElTag v-if="systemd.registered" :type="systemd.active === 'active' ? 'success' : 'danger'" size="small">
+                      {{ systemd.active || 'unknown' }}
+                    </ElTag>
+                    <ElTag v-if="systemd.under_unit" type="success" size="small">当前进程由 systemd 托管</ElTag>
+                  </template>
+                </div>
+                <div class="form-tip">
+                  <template v-if="systemd && !systemd.supported">{{ systemd.message }}</template>
+                  <template v-else>
+                    将当前程序注册为 systemd 服务，支持开机自启和崩溃自动重启；注册后服务会重启一次。已用宝塔 Go 项目管理器托管时请勿重复注册
+                  </template>
+                </div>
+              </div>
             </ElFormItem>
             <ElFormItem label="网站LOGO">
               <div class="flex items-center gap-4">
@@ -128,7 +162,14 @@
 </template>
 
 <script setup lang="ts">
-  import { fetchConfigMap, fetchUpdateConfig } from '@/api/source'
+  import {
+    fetchConfigMap,
+    fetchUpdateConfig,
+    fetchSystemdStatus,
+    registerSystemd,
+    type SystemdStatus
+  } from '@/api/source'
+  import { ElMessageBox } from 'element-plus'
   import { useUserStore } from '@/store/modules/user'
   import { Plus } from '@element-plus/icons-vue'
 
@@ -202,7 +243,60 @@
     return ok
   }
 
-  onMounted(loadConfig)
+  // systemd 自动启动
+  const systemd = ref<SystemdStatus | null>(null)
+  const systemdLoading = ref(false)
+
+  async function checkSystemdStatus() {
+    try {
+      systemd.value = await fetchSystemdStatus(siteForm.value.go_project_name || undefined)
+    } catch {
+      systemd.value = null
+    }
+  }
+
+  async function handleRegisterSystemd() {
+    const name = siteForm.value.go_project_name?.trim() || 'go-source'
+    await ElMessageBox.confirm(
+      `将注册 systemd 服务「${name}」并设置开机自启，服务会重启一次，期间后台短暂不可用，确定继续吗？`,
+      '注册 systemctl',
+      { type: 'warning' }
+    )
+    systemdLoading.value = true
+    try {
+      await registerSystemd(name)
+      ElMessage.success('注册成功，服务正在切换到 systemd 托管')
+      await waitServiceBack()
+    } finally {
+      systemdLoading.value = false
+    }
+  }
+
+  /** 等待服务重启完成：先等接口不可用，再等恢复，最长 60 秒 */
+  async function waitServiceBack() {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    let wasDown = false
+    for (let i = 0; i < 30; i++) {
+      await sleep(2000)
+      try {
+        const st = await fetchSystemdStatus(siteForm.value.go_project_name || undefined, true)
+        if (wasDown) {
+          systemd.value = st
+          ElMessage.success('服务已由 systemd 托管')
+          return
+        }
+      } catch {
+        wasDown = true
+      }
+    }
+    ElMessage.warning('等待服务恢复超时，请检查 systemctl status 输出')
+    checkSystemdStatus()
+  }
+
+  onMounted(async () => {
+    await loadConfig()
+    checkSystemdStatus()
+  })
 </script>
 
 <style scoped>
@@ -216,4 +310,5 @@
   .logo-uploader :deep(.el-upload:hover) { border-color: var(--el-color-primary); }
   .logo-preview { width: 100px; height: 100px; object-fit: contain; display: block; }
   .logo-placeholder { width: 100px; height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .form-tip { font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); margin-top: 4px; width: 100%; }
 </style>

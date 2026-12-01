@@ -149,6 +149,7 @@ type JbPackage struct {
 	SileoDepiction string `gorm:"column:sileo_depiction;size:500" json:"sileo_depiction"`
 	Tag            string `gorm:"column:tag;size:200" json:"tag"`
 	Icon           string `gorm:"column:icon;size:500" json:"icon"`
+	Banner         string `gorm:"column:banner;size:500" json:"banner"` // Sileo 精选横幅图片
 	Homepage       string `gorm:"column:homepage;size:500" json:"homepage"`
 	Filename       string `gorm:"column:filename;size:300" json:"filename"` // 相对源根：./debs/xxx.deb
 	Size           int64  `gorm:"column:size;default:0" json:"size"`
