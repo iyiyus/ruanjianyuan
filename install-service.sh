@@ -20,10 +20,10 @@ if [ "$(id -u)" != "0" ]; then
     exit 1
 fi
 
-# 自动查找二进制：go-source-linux / go-source，兼容放在 backend 子目录
+# 自动查找二进制：source（Release 包）/ go-source-linux / go-source，兼容放在 backend 子目录
 SERVER_BIN=""
 for dir in "$DEPLOY_DIR" "$DEPLOY_DIR/backend"; do
-    for name in go-source-linux go-source; do
+    for name in source go-source-linux go-source; do
         if [ -f "$dir/$name" ]; then
             SERVER_BIN="$dir/$name"
             break 2
@@ -31,7 +31,7 @@ for dir in "$DEPLOY_DIR" "$DEPLOY_DIR/backend"; do
     done
 done
 if [ -z "$SERVER_BIN" ]; then
-    echo "错误: 在 $DEPLOY_DIR 下未找到 go-source-linux 或 go-source，请先上传后端二进制文件"
+    echo "错误: 在 $DEPLOY_DIR 下未找到 source、go-source-linux 或 go-source，请先上传后端二进制文件"
     exit 1
 fi
 WORK_DIR=$(dirname "$SERVER_BIN")
